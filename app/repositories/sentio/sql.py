@@ -277,26 +277,31 @@ WHAT_DRIVING_QUERY = text(
 
 TOP_ENTITIES_QUERY = text(
     """
+    WITH entity_counts AS (
+        SELECT
+            ae.entity_id,
+            COUNT(*) AS article_count
+        FROM article_entities ae
+        JOIN articles a ON a.id = ae.article_id
+        WHERE
+            a.published_at >= NOW() - (:window_hours * INTERVAL '1 hour')
+            AND a.entity_analyzed_at IS NOT NULL
+            AND a.clustered_at IS NOT NULL
+        GROUP BY
+            ae.entity_id
+    )
     SELECT
         e.id,
-        e.entity_text as name,
-        e.entity_type as type,
-        COUNT(DISTINCT ae.article_id) AS article_count
-    FROM article_entities ae
-    JOIN articles a ON a.id = ae.article_id
-    JOIN entities e ON e.id = ae.entity_id
+        e.entity_text AS name,
+        e.entity_type AS type,
+        ec.article_count
+    FROM entity_counts ec
+    JOIN entities e ON e.id = ec.entity_id
     WHERE
-        lower(e.entity_text) <> ALL(CAST(:stop_words AS text[])) 
-        AND a.published_at >= NOW() - (:window_hours * INTERVAL '1 hour')
-        AND a.entity_analyzed_at IS NOT NULL
-        AND a.clustered_at IS NOT NULL
+        LOWER(e.entity_text) <> ALL(CAST(:stop_words AS text[]))
         AND e.entity_type NOT IN ('location')
-    GROUP BY
-        e.id,
-        e.entity_text,
-        e.entity_type
     ORDER BY
-        article_count DESC,
+        ec.article_count DESC,
         e.entity_text ASC
     LIMIT :limit;
     """
